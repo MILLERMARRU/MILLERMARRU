@@ -180,10 +180,10 @@
     "oid": "e457a81e68e6637117e7d0c9ddd47b4150d8da00"
   },
   "2d9dfb01ecc86b1a": {
-    "added": 0,
+    "added": 30524,
     "cap": 5000,
-    "deleted": 0,
-    "oid": "e704be7b62719daca44b3adbfcaad89cef406de1"
+    "deleted": 1058,
+    "oid": "123b2d5dd0b17215bd6664bb18f6b391879952e6"
   },
   "30c70e3f64753aa8": {
     "added": 31,
@@ -504,10 +504,10 @@
     "oid": "f1284958a73eed9b3baf808b314e129cdfeb4599"
   },
   "8a4083732a133896": {
-    "added": 35244,
+    "added": 47750,
     "cap": 5000,
-    "deleted": 824,
-    "oid": "165e26b69da2059f70557385f982f9e200050c6b"
+    "deleted": 1538,
+    "oid": "d5e30c3dd11904119911f5e82ef650487be95b93"
   },
   "8d109954a9f8be46": {
     "added": 338,
@@ -522,10 +522,10 @@
     "oid": "b100968cc5f914ce8a5e2fc98b20bc0f69b1052d"
   },
   "905c2b457a460566": {
-    "added": 13627,
+    "added": 13689,
     "cap": 5000,
-    "deleted": 8341,
-    "oid": "48e702e0b0b3180a7312213ba8d1dc788e1a84e1"
+    "deleted": 8377,
+    "oid": "8a4829585233004682ff5f856c82ccfb09da8b93"
   },
   "914ed673bd618bd4": {
     "added": 6895,
@@ -537,7 +537,7 @@
     "added": 21910,
     "cap": 5000,
     "deleted": 11820,
-    "oid": "e5c1752321ca1cd244c27e9b32f98f2b86d29061"
+    "oid": "31433dd2037bef9751558c850ac17b3e6f9fa6fb"
   },
   "9165f0232398fae1": {
     "added": 1422,
@@ -603,7 +603,7 @@
     "added": 20178,
     "cap": 5000,
     "deleted": 2254,
-    "oid": "a5142273a33b197e576e4bdcdfd48cdba7c3379a"
+    "oid": "7129fbf5903b7d3cc1f6a4458d5101bba1fdfdc2"
   },
   "9bd7ea2adc9bf738": {
     "added": 3443,
@@ -630,10 +630,10 @@
     "oid": "3285a805c007c271708dcfa35adeea786ec5783a"
   },
   "a313a8c50f6fb292": {
-    "added": 6618,
+    "added": 36413,
     "cap": 5000,
-    "deleted": 568,
-    "oid": "b1f20a77805dcce8f0e2d3dca0ff4bbb009a50d9"
+    "deleted": 6603,
+    "oid": "4352619474d35ab1592aa9c6810dfd5488ced4dc"
   },
   "a569c148c132daad": {
     "added": 18862,
@@ -777,7 +777,7 @@
     "added": 0,
     "cap": 5000,
     "deleted": 0,
-    "oid": "6f0be06de3fd2bb1760145f0d9ad0d17468e4ecc"
+    "oid": "e9bab9fdf2aff9023b28fac64e953d4525c30585"
   },
   "c07f93930b00810f": {
     "added": 1426,
