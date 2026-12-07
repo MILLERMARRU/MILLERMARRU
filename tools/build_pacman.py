@@ -11,11 +11,12 @@ arcade score as Pac-Man eats each day.
 
 Design rules:
 
-- Colours are imported from build_card.THEMES. The level ramp is a blend
-  between the card's own background and foreground, so the calendar is a
-  greyscale version of GitHub's, drawn in the card's palette. Pac-Man is the
-  card's accent. Change the card and the board follows. The one exception is
-  CLAUDE_CORAL, which belongs to the character rather than the card.
+- Colours are imported from build_card.THEMES. Days with contributions use
+  GitHub's own green ramp (GITHUB_GREENS), so the board reads as the real
+  contribution graph; an empty day is a blend of the card's background and
+  foreground so it stays visible on the card. Pac-Man is the card's accent.
+  The other exception is CLAUDE_CORAL, which belongs to the character rather
+  than the card.
 - Every sprite is one <path> on a single pixel grid (U px per pixel), so
   neighbouring pixels never show anti-aliased seams.
 - Every long animation shares one duration and begins at 0, so the whole
@@ -49,8 +50,15 @@ LABEL_COL = 38             # room for Mon/Wed/Fri left of the grid
 HEADER_FONT = 14
 LABEL_FONT = 12
 
-# Share of the way from the card's background to its foreground, per level.
-LEVEL_MIX = (0.10, 0.30, 0.50, 0.72, 1.0)
+# ══ Colores del calendario ───────────────────────────────────────────────────
+# Niveles 1 a 4: los verdes del calendario de contribuciones de GitHub. El día
+# sin contribuciones (nivel 0) se mezcla con la paleta de la tarjeta para que
+# se vea sobre su fondo: el gris de GitHub se perdería en el fondo oscuro.
+GITHUB_GREENS = {
+    "dark": ("#0e4429", "#006d32", "#26a641", "#39d353"),
+    "light": ("#9be9a8", "#40c463", "#30a14e", "#216e39"),
+}
+EMPTY_MIX = 0.10           # parte del camino del fondo al texto de la tarjeta
 
 # --- Timing (s) -------------------------------------------------------------
 STEP = 0.075               # time to cross one day
@@ -432,7 +440,7 @@ def month_labels(weeks: list[list]) -> list[tuple[int, str]]:
 def build(theme: str, cal: dict) -> str:
     c = THEMES[theme]
     weeks = cal["weeks"]
-    ramp = [mix(c["bg"], c["fg"], t) for t in LEVEL_MIX]
+    ramp = [mix(c["bg"], c["fg"], EMPTY_MIX), *GITHUB_GREENS[theme]]
 
     left = MARGIN + LABEL_COL
     header_y = MARGIN + HEADER_FONT
