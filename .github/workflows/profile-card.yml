@@ -1,9 +1,10 @@
-# Refreshes the neofetch-style profile card (dark_mode.svg / light_mode.svg).
+# Refreshes the profile card, the Pac-Man board and the link buttons.
 #
-# fetch_stats.py hits the GitHub GraphQL API and caches the expensive
-# lines-of-code walk in cache/loc.json; build_card.py then regenerates both
-# SVGs from assets/ascii-art.txt + cache/stats.json. The cache is committed
-# back so the next run only walks repos whose head commit actually moved.
+# fetch_stats.py hits the GitHub GraphQL API and caches its results (the
+# contribution calendar feeds the Pac-Man board); build_card.py rebuilds
+# dark_mode.svg / light_mode.svg from the landscape GIFs in assets/ (written
+# locally by tools/build_lakeside.py). The cache is committed back so the next
+# run only walks repos whose head commit actually moved.
 name: Update Profile Card
 
 on:
