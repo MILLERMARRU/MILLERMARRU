@@ -7,7 +7,9 @@ The board keeps GitHub's calendar format -- 53 weeks by 7 days of rounded
 squares, months across the top, Mon/Wed/Fri down the side, the Less/More
 legend -- so it still reads as your contribution graph. The retro part is
 confined to what moves: pixel-art sprites, and a header that counts up like an
-arcade score as Pac-Man eats each day.
+arcade score as Pac-Man eats each day. Thin lines in the gaps between days
+turn the grid into a maze: Pac-Man leaves a little house in the centre, eats
+every day and escapes through a side tunnel, with the others behind.
 
 Design rules:
 
@@ -32,6 +34,7 @@ import datetime as dt
 import json
 import re
 import xml.etree.ElementTree as ET
+from collections import deque
 from pathlib import Path
 
 from build_card import ADVANCE, THEMES
@@ -61,7 +64,7 @@ GITHUB_GREENS = {
 EMPTY_MIX = 0.10           # parte del camino del fondo al texto de la tarjeta
 
 # --- Timing (s) -------------------------------------------------------------
-STEP = 0.075               # time to cross one day
+STEP = 0.065               # time to cross one day
 INTRO = 1.5                # full calendar, Pac-Man waiting, before he moves
 OUTRO = 1.8                # empty calendar and the final total, before the reset
 EAT_AHEAD = 5              # px: a day vanishes as the mouth reaches it
@@ -325,27 +328,142 @@ def mix(a: str, b: str, t: float) -> str:
     return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(ca, cb))
 
 
+# ══ Laberinto ────────────────────────────────────────────────────────────────
+# Unas pocas paredes en los huecos entre días convierten el calendario en un
+# laberinto: el contorno con un túnel a cada lado y unos topes, una casita en
+# el centro con la puerta arriba y, a cada lado, una viga en I, dos corchetes
+# y una T partida, en espejo. Los pasillos quedan anchos, como en los laberintos de
+# arcade. Pac-Man sale de la casita, va siempre al día sin comer más cercano
+# (a veces repasando pasillos ya comidos) y al final se va por el túnel más
+# cercano, con los demás detrás.
+#
+# Cada pared es un tramo del reticulado de huecos: ("h", j, i) va del punto
+# (i, j) al (i + 1, j) y ("v", i, j) del (i, j) al (i, j + 1).
+ROWS = 7
+TUNNEL_ROW = 3
+WALL_W = 1.0
+WALL_COLOR = {"dark": "#ffffff", "light": "#57606a"}   # en el tema claro el blanco no se vería
+WALL_OPACITY = 0.85
+
+
+def maze_walls(cols: int) -> tuple[set, tuple[int, int]]:
+    """Las paredes y la casilla de salida de Pac-Man (el centro de la casita)."""
+    mid = cols // 2
+    walls: set = set()
+
+    def h(j: int, i0: int, i1: int, mirror: bool = True) -> None:
+        for i in range(i0, i1):
+            walls.add(("h", j, i))
+            if mirror:
+                walls.add(("h", j, cols - 1 - i))
+
+    def v(i: int, j0: int, j1: int, mirror: bool = True) -> None:
+        for j in range(j0, j1):
+            walls.add(("v", i, j))
+            if mirror:
+                walls.add(("v", cols - i, j))
+
+    # El contorno, abierto en la fila del túnel, y las paredes del túnel.
+    h(0, 0, cols, False)
+    h(ROWS, 0, cols, False)
+    v(0, 0, TUNNEL_ROW)
+    v(0, TUNNEL_ROW + 1, ROWS)
+    h(TUNNEL_ROW, 0, 2)
+    h(TUNNEL_ROW + 1, 0, 2)
+    # Los bloques de la mitad izquierda (se reflejan solos a la derecha).
+    a = 4
+    h(2, a, a + 6); h(5, a, a + 6); v(a + 3, 2, 5)                     # viga en I
+    b = a + 9
+    h(1, b, b + 5); v(b + 5, 1, 3); h(6, b, b + 5); v(b + 5, 4, 6)     # corchetes
+    c = b + 8
+    if c + 2 < mid - 2:
+        v(c, 2, 5); h(1, c, c + 3); h(6, c, c + 3)                     # T partida
+    v(a + 7, 0, 1); v(a + 7, ROWS - 1, ROWS)                           # topes en el contorno
+    v(mid, 0, 1)                                                       # muesca sobre la puerta
+    h(1, 1, 3); h(ROWS - 1, 1, 3)                                      # barritas en las esquinas
+    v(a + 7, TUNNEL_ROW, TUNNEL_ROW + 1)                               # guion en la fila del medio
+    # La casita: 5 x 3 días con la puerta arriba al medio, y una barra debajo.
+    x0, x1 = mid - 2, mid + 3
+    h(2, x0, mid, False); h(2, mid + 1, x1, False)
+    h(5, x0, x1, False)
+    v(x0, 2, 5, False); v(x1, 2, 5, False)
+    h(6, x0, x1, False)
+    return walls, (mid, TUNNEL_ROW)
+
+
+def _open(walls: set, a: tuple[int, int], b: tuple[int, int]) -> bool:
+    (c0, r0), (c1, r1) = a, b
+    if r0 == r1:
+        return ("v", max(c0, c1), r0) not in walls
+    return ("h", max(r0, r1), c0) not in walls
+
+
+def _steps(walls: set, cell: tuple[int, int], cols: int, heading):
+    """Casillas vecinas sin pared en medio, probando primero seguir derecho."""
+    dirs = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+    if heading in dirs:
+        dirs.remove(heading)
+        dirs.insert(0, heading)
+    for dc, dr in dirs:
+        nxt = (cell[0] + dc, cell[1] + dr)
+        if 0 <= nxt[0] < cols and 0 <= nxt[1] < ROWS and _open(walls, cell, nxt):
+            yield nxt, (dc, dr)
+
+
+def _go(walls: set, path: list, cols: int, heading, wanted) -> tuple:
+    """Lleva el camino por la ruta más corta hasta la casilla más cercana que cumpla wanted."""
+    prev = {path[-1]: None}
+    queue = deque([(path[-1], heading)])
+    while queue:
+        cell, hd = queue.popleft()
+        if wanted(cell):
+            break
+        for nxt, d in _steps(walls, cell, cols, hd):
+            if nxt not in prev:
+                prev[nxt] = cell
+                queue.append((nxt, d))
+    else:
+        raise SystemExit("el laberinto deja casillas sin salida")
+    leg = []
+    while cell != path[-1]:
+        leg.append(cell)
+        cell = prev[cell]
+    for cell in reversed(leg):
+        heading = (cell[0] - path[-1][0], cell[1] - path[-1][1])
+        path.append(cell)
+    return heading
+
+
+def maze_route(cols: int) -> tuple[set, list[tuple[int, int]]]:
+    """Las paredes y la ruta de Pac-Man: de la casita, por todos los días, al túnel."""
+    walls, start = maze_walls(cols)
+    path, seen, heading = [start], {start}, (0, -1)
+    while len(seen) < cols * ROWS:
+        heading = _go(walls, path, cols, heading, lambda cell: cell not in seen)
+        seen.update(path[-1:])
+    _go(walls, path, cols, heading, lambda cell: cell in ((0, TUNNEL_ROW), (cols - 1, TUNNEL_ROW)))
+    return walls, path
+
+
 # --- Timeline ---------------------------------------------------------------
 class Timeline:
-    """Pac-Man's route: a zigzag across the seven weekday rows, as timed waypoints."""
+    """La ruta de Pac-Man por el laberinto, del centro a la salida, con sus tiempos."""
 
     def __init__(self, weeks: int, left: float, top: float) -> None:
         self.left, self.top = left, top
         self.speed = PITCH / STEP
-
-        pts = []
-        for r in range(7):
-            cols = (0, weeks - 1) if r % 2 == 0 else (weeks - 1, 0)
-            pts += [(self.cx(cols[0]), self.cy(r)), (self.cx(cols[1]), self.cy(r))]
-        # run off the right edge far enough that the last Claude clears it too
-        pts.append((CANVAS_W + (max(TRAIL) + 2) * PITCH, self.cy(6)))
-        self.points = pts
-
-        self.dist = [0.0]
-        for a, b in zip(pts, pts[1:]):
-            self.dist.append(self.dist[-1] + abs(b[0] - a[0]) + abs(b[1] - a[1]))
-
-        self.done = INTRO + (self.dist[-1] + max(TRAIL) * PITCH) / self.speed
+        self.cols = weeks
+        self.wall_set, self.route = maze_route(weeks)
+        self.order: dict = {}
+        for i, cell in enumerate(self.route):      # cuándo pasa por primera vez
+            self.order.setdefault(cell, i)
+        end = self.route[-1]
+        self.exit_side = -1 if end[0] == 0 else 1
+        self.path = self.route + [(end[0] + self.exit_side, end[1])]   # sale por el túnel
+        # Vértices de la poligonal: los extremos y cada giro.
+        step = [(b[0] - a[0], b[1] - a[1]) for a, b in zip(self.path, self.path[1:])]
+        self.turns = [0] + [i for i in range(1, len(step)) if step[i] != step[i - 1]] + [len(self.path) - 1]
+        self.done = INTRO + (len(self.path) - 1 + max(TRAIL)) * STEP
         self.total = self.done + OUTRO
 
     def cx(self, col: int) -> float:
@@ -359,34 +477,61 @@ class Timeline:
         return f"{min(max(t / self.total, 0.0), 1.0):.5f}"
 
     def eat_time(self, col: int, row: int) -> float:
-        seg = row * 2
-        s = self.dist[seg] + abs(self.cx(col) - self.points[seg][0])
-        return INTRO + max(0.0, s - EAT_AHEAD) / self.speed
+        return INTRO + max(0.0, self.order[(col, row)] * PITCH - EAT_AHEAD) / self.speed
+
+    def depart(self, lag_cells: int = 0) -> float:
+        """Cuándo sale del centro un personaje que va lag_cells detrás de Pac-Man."""
+        return INTRO + lag_cells * STEP
+
+    def leave(self, lag_cells: int = 0) -> float:
+        """Cuándo cruza la salida."""
+        return INTRO + (len(self.path) - 1 + lag_cells) * STEP
 
     def motion(self, lag_cells: int = 0):
         """Keyframes and headings for a sprite trailing Pac-Man by lag_cells.
 
         Returns (keys, heads): keys is [(t, (x, y))] for the translate, heads is
         [(t, degrees)] for the facing. Both start at t=0 -- a discrete SMIL
-        animation whose first keyTime is not 0 is silently discarded.
+        animation whose first keyTime is not 0 is silently discarded. Until it
+        departs, a sprite waits on the centre square.
         """
-        lag = lag_cells * PITCH
-        start = (self.points[0][0] - lag, self.points[0][1])
-        route = [start] + self.points
-        dist = [0.0] + [d + lag for d in self.dist]
-
-        keys = [(0.0, start)]
-        for d, p in zip(dist, route):
-            t = INTRO + d / self.speed
+        keys = [(0.0, (self.cx(self.path[0][0]), self.cy(self.path[0][1])))]
+        for i in self.turns:
+            t = INTRO + (i + lag_cells) * STEP
+            p = (self.cx(self.path[i][0]), self.cy(self.path[i][1]))
             if (t, p) != keys[-1]:
                 keys.append((t, p))
 
         heads = []
         for (t, a), (_, b) in zip(keys, keys[1:]):
             if a != b:
-                heads.append((t, 0 if b[0] > a[0] else 180 if b[0] < a[0] else 90))
+                dx, dy = b[0] - a[0], b[1] - a[1]
+                heads.append((t, 0 if dx > 0 else 180 if dx < 0 else 90 if dy > 0 else 270))
         heads[0] = (0.0, heads[0][1])  # face the first move before making it
         return keys, heads
+
+    def walls(self) -> str:
+        """Las paredes como un solo path de líneas, en el hueco entre casillas."""
+        gap = (PITCH - CELL) / 2
+        # medio píxel de corrimiento: una línea de 1 px cae justo sobre los píxeles
+        gx = lambda i: self.left - gap + i * PITCH + 0.5   # noqa: E731
+        gy = lambda j: self.top - gap + j * PITCH + 0.5    # noqa: E731
+        lines: dict = {}
+        for kind, a, b in self.wall_set:
+            lines.setdefault((kind, a), []).append(b)
+        d = []
+        for (kind, a), idx in sorted(lines.items()):
+            # tramos seguidos de pared, unidos en una sola línea
+            runs: list[list[int]] = []
+            for b in sorted(idx):
+                if runs and runs[-1][1] == b:
+                    runs[-1][1] = b + 1
+                else:
+                    runs.append([b, b + 1])
+            for b0, b1 in runs:
+                d.append(f"M{gx(b0):g} {gy(a):g}H{gx(b1):g}" if kind == "h"
+                         else f"M{gx(a):g} {gy(b0):g}V{gy(b1):g}")
+        return "".join(d)
 
 
 def anim_translate(tl: Timeline, keys) -> str:
@@ -521,7 +666,10 @@ def build(theme: str, cal: dict) -> str:
                     f'keyTimes="0;0.8;0.9" dur="{TWINKLE_EVERY}s" calcMode="discrete" '
                     f'repeatCount="indefinite"/></path>')
             sprite = f'<g fill="url(#gem)">{bob(body, stride, CLAWD_PX[1])}</g>'
-        sprites.append(f'<g>{anim_translate(tl, keys)}{sprite}</g>')
+        # Espera escondido en el centro, sale tras Pac-Man y desaparece por la salida.
+        shown = anim_discrete(tl, "visibility", ["hidden", "visible", "hidden"],
+                              [0.0, tl.depart(lag), tl.leave(lag)])
+        sprites.append(f'<g visibility="hidden">{shown}{anim_translate(tl, keys)}{sprite}</g>')
 
     keys, heads = tl.motion(0)
     rot = (f'<animateTransform attributeName="transform" type="rotate" '
@@ -535,8 +683,9 @@ def build(theme: str, cal: dict) -> str:
         f'{loop("opacity", [str(v) for v in vis], CHOMP)}</path>'
         for art, vis in ((PAC_OPEN, (1, 0, 0, 0)), (PAC_HALF, (0, 1, 0, 1)), (PAC_SHUT, (0, 0, 1, 0)))
     )
+    gone = anim_discrete(tl, "visibility", ["visible", "hidden"], [0.0, tl.leave(0)])
     sprites.append(
-        f'<g>{anim_translate(tl, keys)}<g fill="{c["key"]}">{rot}'
+        f'<g>{gone}{anim_translate(tl, keys)}<g fill="{c["key"]}">{rot}'
         f'<g>{idle}<path d="{sprite_path(bitmap(PAC_OPEN))}"/></g>'
         f'<g visibility="hidden">{moving}{frames}</g></g></g>'
     )
@@ -604,6 +753,7 @@ text, tspan {{white-space: pre;}}
 </g>
 {swatches}
 {"".join(cells)}
+<path d="{tl.walls()}" fill="none" stroke="{WALL_COLOR[theme]}" stroke-width="{WALL_W:g}" stroke-opacity="{WALL_OPACITY:g}" stroke-linecap="square"/>
 <g class="px">{"".join(sprites)}</g>
 </svg>
 """
