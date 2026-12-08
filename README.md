@@ -1,7 +1,7 @@
 <a href="https://millermarru.dev/">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MILLERMARRU/MILLERMARRU/main/dark_mode.svg">
-    <img alt="Miller Zamora - Animación en pixel art: una niña camina hasta el columpio de un sauce junto al lago y se columpia mientras pasan el verano, el otoño y el invierno." src="https://raw.githubusercontent.com/MILLERMARRU/MILLERMARRU/main/light_mode.svg">
+    <img alt="Miller Zamora - Animación en pixel art: una niña camina hasta el columpio de un sauce junto al lago y se columpia mientras pasan el verano, el otoño, el invierno y la primavera." src="https://raw.githubusercontent.com/MILLERMARRU/MILLERMARRU/main/light_mode.svg">
   </picture>
 </a>
 

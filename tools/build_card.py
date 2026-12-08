@@ -55,17 +55,22 @@ THEMES = {
 
 # ══ Pantalla LED ─────────────────────────────────────────────────────────────
 # Cada píxel del GIF es un punto redondo: los GIF se estiran al tamaño de la
-# tarjeta y encima va una rejilla oscura con un agujero circular por celda. Así
-# los puntos son vectoriales (nítidos a cualquier zoom) y los GIF pueden ser
-# diminutos. Una copia difuminada encima, en modo "screen", es la bruma que
-# rellena lo oscuro entre los puntos.
+# tarjeta sin suavizar (cada celda queda de un solo color) y encima va una
+# rejilla oscura con un agujero circular por celda. Así los puntos son
+# vectoriales (nítidos a cualquier zoom) y los GIF pueden ser diminutos.
+#
+# Encima va el resplandor: solo lo claro de la escena (una curva gamma deja
+# pasar las luces y apaga lo oscuro), difuminado en dos radios y sumado en
+# modo "screen". Las luces brillan y tiñen el espacio entre sus puntos; las
+# sombras quedan negras, como en una pantalla de verdad.
 PITCH = 6.0            # px por punto: 170 x 105 puntos dan una tarjeta de 1020 x 630
 CARD_RX = 15
-SCREEN_BG = "#0a0e0c"
-DOT_FILL = 0.86        # diámetro del punto / paso de la rejilla
-GRID_OPACITY = 0.82    # lo que tapa la rejilla entre puntos
-HAZE_BLUR = 5.0        # px
-HAZE_OPACITY = 0.38
+SCREEN_BG = "#050806"
+DOT_FILL = 0.90        # diámetro del punto / paso de la rejilla
+GRID_OPACITY = 0.92    # lo que tapa la rejilla entre puntos
+GLOW_GAMMA = (1.35, 2.6)          # amplitud y exponente del paso de luces
+GLOW_NEAR = (1.8, 0.40)          # radio (px) y fuerza del brillo pegado a cada punto
+GLOW_FAR = (8.0, 0.32)           # radio (px) y fuerza del halo amplio
 
 
 def gif_size(path: Path) -> tuple[bytes, int, int]:
@@ -79,23 +84,20 @@ def gif_size(path: Path) -> tuple[bytes, int, int]:
     return data, int.from_bytes(data[6:8], "little"), int.from_bytes(data[8:10], "little")
 
 
-def build() -> str:
-    layers = [gif_size(p) for p in LAYERS]
-    cols, rows = layers[0][1], layers[0][2]
-    for path, (_, c, r) in zip(LAYERS, layers):
-        if (c, r) != (cols, rows):
-            raise SystemExit(f"{path.name} mide {c}x{r}, se esperaba {cols}x{rows}")
-
+def card_svg(hrefs: list[str], cols: int, rows: int) -> str:
+    """La tarjeta con las capas dadas (URIs de imagen, de abajo hacia arriba)."""
     w, h = cols * PITCH, rows * PITCH
     rad, mid = PITCH * DOT_FILL / 2, PITCH / 2
     hole = (f"M{mid - rad:.4f} {mid:g}a{rad:.4f} {rad:.4f} 0 1 0 {2 * rad:.4f} 0"
             f"a{rad:.4f} {rad:.4f} 0 1 0 {-2 * rad:.4f} 0Z")
     area = f'width="{w:g}" height="{h:g}"'
     images = "\n".join(
-        f'<image {area} preserveAspectRatio="none" href="data:image/gif;base64,'
-        f'{base64.b64encode(data).decode("ascii")}"/>'
-        for data, _, _ in layers
+        f'<image {area} preserveAspectRatio="none" image-rendering="optimizeSpeed" '
+        f'style="image-rendering:pixelated" href="{href}"/>'
+        for href in hrefs
     )
+    amp, exp = GLOW_GAMMA
+    funcs = "".join(f'<feFunc{c} type="gamma" amplitude="{amp:g}" exponent="{exp:g}"/>' for c in "RGB")
     return f"""<?xml version='1.0' encoding='UTF-8'?>
 <svg xmlns="http://www.w3.org/2000/svg" width="{w:g}px" height="{h:g}px" viewBox="0 0 {w:g} {h:g}">
 <defs>
@@ -103,7 +105,12 @@ def build() -> str:
 <pattern id="dots" width="{PITCH:g}" height="{PITCH:g}" patternUnits="userSpaceOnUse">
 <path fill="{SCREEN_BG}" fill-rule="evenodd" d="M0 0H{PITCH:g}V{PITCH:g}H0Z{hole}"/>
 </pattern>
-<filter id="haze" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="{HAZE_BLUR:g}"/></filter>
+<filter id="glow" x="-5%" y="-5%" width="110%" height="110%" color-interpolation-filters="sRGB">
+<feComponentTransfer in="SourceGraphic" result="hi">{funcs}</feComponentTransfer>
+<feGaussianBlur in="hi" stdDeviation="{GLOW_NEAR[0]:g}" result="near"/>
+<feGaussianBlur in="hi" stdDeviation="{GLOW_FAR[0]:g}" result="far"/>
+<feComposite in="near" in2="far" operator="arithmetic" k2="{GLOW_NEAR[1]:g}" k3="{GLOW_FAR[1]:g}"/>
+</filter>
 </defs>
 <g clip-path="url(#card)">
 <rect {area} fill="{SCREEN_BG}"/>
@@ -111,10 +118,20 @@ def build() -> str:
 {images}
 </g>
 <rect {area} fill="url(#dots)" fill-opacity="{GRID_OPACITY:g}"/>
-<use href="#scene" filter="url(#haze)" opacity="{HAZE_OPACITY:g}" style="mix-blend-mode:screen"/>
+<use href="#scene" filter="url(#glow)" style="mix-blend-mode:screen"/>
 </g>
 </svg>
 """
+
+
+def build() -> str:
+    layers = [gif_size(p) for p in LAYERS]
+    cols, rows = layers[0][1], layers[0][2]
+    for path, (_, c, r) in zip(LAYERS, layers):
+        if (c, r) != (cols, rows):
+            raise SystemExit(f"{path.name} mide {c}x{r}, se esperaba {cols}x{rows}")
+    hrefs = [f'data:image/gif;base64,{base64.b64encode(data).decode("ascii")}' for data, _, _ in layers]
+    return card_svg(hrefs, cols, rows)
 
 
 def main() -> None:
