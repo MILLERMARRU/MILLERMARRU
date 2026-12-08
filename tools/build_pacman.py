@@ -677,15 +677,16 @@ def build(theme: str, cal: dict) -> str:
            f'keyTimes="{";".join(tl.k(t) for t, _ in heads)}" dur="{tl.total:.3f}s" '
            f'calcMode="discrete" repeatCount="indefinite"/>')
     idle = anim_discrete(tl, "visibility", ["visible", "hidden"], [0.0, INTRO])
-    moving = anim_discrete(tl, "visibility", ["hidden", "visible"], [0.0, INTRO])
+    # Ojo: un hijo con visibility="visible" se ve aunque el padre esté oculto,
+    # así que la salida por el túnel la esconde aquí mismo, no en el grupo de afuera.
+    moving = anim_discrete(tl, "visibility", ["hidden", "visible", "hidden"], [0.0, INTRO, tl.leave(0)])
     frames = "".join(
         f'<path d="{sprite_path(bitmap(art))}">'
         f'{loop("opacity", [str(v) for v in vis], CHOMP)}</path>'
         for art, vis in ((PAC_OPEN, (1, 0, 0, 0)), (PAC_HALF, (0, 1, 0, 1)), (PAC_SHUT, (0, 0, 1, 0)))
     )
-    gone = anim_discrete(tl, "visibility", ["visible", "hidden"], [0.0, tl.leave(0)])
     sprites.append(
-        f'<g>{gone}{anim_translate(tl, keys)}<g fill="{c["key"]}">{rot}'
+        f'<g>{anim_translate(tl, keys)}<g fill="{c["key"]}">{rot}'
         f'<g>{idle}<path d="{sprite_path(bitmap(PAC_OPEN))}"/></g>'
         f'<g visibility="hidden">{moving}{frames}</g></g></g>'
     )
