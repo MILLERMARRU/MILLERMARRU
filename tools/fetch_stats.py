@@ -48,16 +48,33 @@ session = requests.Session()
 
 
 def query(document: str, variables: dict, attempt: int = 0) -> dict:
-    """POST a GraphQL document, retrying once on a secondary rate limit."""
-    resp = session.post(
-        ENDPOINT,
-        json={"query": document, "variables": variables},
-        headers={"Authorization": f"bearer {TOKEN}"},
-        timeout=30,
-    )
-    if resp.status_code in (403, 429) and attempt < 3:
+    """POST a GraphQL document, retrying on secondary rate limits and on
+    transient network / 5xx errors. GitHub's GraphQL gateway returns 502
+    often enough that a single hiccup must not take the whole run down."""
+    try:
+        resp = session.post(
+            ENDPOINT,
+            json={"query": document, "variables": variables},
+            headers={"Authorization": f"bearer {TOKEN}"},
+            timeout=30,
+        )
+    except (requests.Timeout, requests.ConnectionError) as exc:
+        if attempt < 5:
+            wait = 2 ** attempt
+            print(f"  {type(exc).__name__}, sleeping {wait}s", file=sys.stderr)
+            time.sleep(wait)
+            return query(document, variables, attempt + 1)
+        raise
+
+    if resp.status_code in (403, 429) and attempt < 5:
         wait = int(resp.headers.get("Retry-After", 60))
         print(f"  rate limited, sleeping {wait}s", file=sys.stderr)
+        time.sleep(wait)
+        return query(document, variables, attempt + 1)
+
+    if resp.status_code in (500, 502, 503, 504) and attempt < 5:
+        wait = 2 ** attempt            # 1s, 2s, 4s, 8s, 16s
+        print(f"  {resp.status_code} from gateway, sleeping {wait}s", file=sys.stderr)
         time.sleep(wait)
         return query(document, variables, attempt + 1)
 
